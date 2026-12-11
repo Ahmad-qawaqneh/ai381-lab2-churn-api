@@ -1,0 +1,11 @@
+{
+  "model_version": "d662a3b",
+  "mlflow_run_id": "5ed631ffa6854f49995c8671f78de549",
+  "mlflow_model_version": 1,
+  "model": "logreg",
+  "data_sha256": "2b915d9a9afc",
+  "auc": 0.793,
+  "f1": 0.5732,
+  "p95_latency_ms": 13.87,
+  "trained_at": "2026-12-11T13:50:48+00:00"
+}

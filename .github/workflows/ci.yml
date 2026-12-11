@@ -1,5 +1,5 @@
 
-name: AI381 Lab 2 CI
+name: AI381 Churn API CI
 
 on:
   push:
@@ -24,15 +24,15 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-runtime.txt pytest httpx2 ruff
 
       - name: Run Ruff lint
-        run: python -m ruff check src tests
+        run: python -m ruff check src tests scripts
 
       - name: Run pytest
         run: python -m pytest -v
@@ -46,13 +46,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
-      - name: Build Docker image
-        run: docker build -t ghcr.io/ahmad-qawaqneh/ai381-lab2-churn-api:latest .
+      - name: Build and smoke-test the champion image
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          TAG="${GITHUB_SHA::7}"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          docker build --build-arg GIT_SHA="$GITHUB_SHA" -t "$IMAGE:$TAG" .
+          docker run -d --name champion-api -p 127.0.0.1:8000:8000 "$IMAGE:$TAG"
+          trap 'docker rm -f champion-api >/dev/null' EXIT
+          curl --retry 15 --retry-all-errors --retry-delay 2 --max-time 5 -fsS http://127.0.0.1:8000/health > health.json || { docker logs champion-api; exit 1; }
+          jq -e --arg tag "$TAG" '.status == "ok" and .model_version == $tag and (.mlflow_run_id | length == 32)' health.json
+          curl -fsS http://127.0.0.1:8000/predict -H 'Content-Type: application/json' -d @sample_request.json
 
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8
         with:
-          image-ref: ghcr.io/ahmad-qawaqneh/ai381-lab2-churn-api:latest
+          image-ref: ${{ env.IMAGE }}:${{ env.TAG }}
           format: table
           exit-code: "0"
           severity: HIGH,CRITICAL
@@ -67,4 +77,7 @@ jobs:
 
       - name: Push Docker image to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: docker push ghcr.io/ahmad-qawaqneh/ai381-lab2-churn-api:latest
+        run: |
+          docker push "$IMAGE:$TAG"
+          docker tag "$IMAGE:$TAG" "$IMAGE:latest"
+          docker push "$IMAGE:latest"

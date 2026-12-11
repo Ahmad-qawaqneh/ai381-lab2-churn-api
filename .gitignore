@@ -8,3 +8,5 @@ __pycache__/
 pain_log.txt
 Dockerfile.backup
 model_retrained.joblib
+.mlflow/
+mlruns/
