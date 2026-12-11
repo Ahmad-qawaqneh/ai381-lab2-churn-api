@@ -10,3 +10,11 @@ Dockerfile.backup
 model_retrained.joblib
 .mlflow/
 mlruns/
+
+# Terraform local state and working files
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+backend.hcl
+crash.log
