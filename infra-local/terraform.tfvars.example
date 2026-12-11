@@ -1,0 +1,6 @@
+owner     = "Ahmad-qawaqneh"
+prefix    = "ai381-ahmad-lab4"
+image     = "ghcr.io/ahmad-qawaqneh/ai381-lab2-churn-api"
+image_tag = "21fd773"
+# Use the Linux-engine context endpoint when running Terraform on Windows.
+# docker_host = "npipe:////./pipe/dockerDesktopLinuxEngine"
