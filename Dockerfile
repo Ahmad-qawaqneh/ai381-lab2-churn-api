@@ -1,18 +1,18 @@
 
 # Stage 1: Install Python dependencies
-FROM python:3.11.14-slim-bookworm AS builder
+FROM python:3.12.15-slim-trixie AS builder
 
 WORKDIR /build
 
-COPY requirements.txt .
+COPY requirements-runtime.txt .
 
 RUN python -m pip install --no-cache-dir \
     --prefix=/install \
-    -r requirements.txt
+    -r requirements-runtime.txt
 
 
 # Stage 2: Run the application
-FROM python:3.11.14-slim-bookworm AS runtime
+FROM python:3.12.15-slim-trixie AS runtime
 
 WORKDIR /app
 
@@ -21,7 +21,9 @@ COPY --from=builder /install /usr/local
 
 # Copy the new API and trained model
 COPY src/ ./src/
-COPY model.joblib ./model.joblib
+COPY artifacts/model.joblib artifacts/metadata.json ./artifacts/
+ARG GIT_SHA=local
+ENV GIT_SHA=${GIT_SHA}
 
 # Create and use a non-root account
 RUN useradd --create-home --uid 10001 appuser \

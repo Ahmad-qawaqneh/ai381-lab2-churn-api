@@ -1,4 +1,6 @@
 
+import json
+import os
 from pathlib import Path
 
 import joblib
@@ -8,7 +10,10 @@ from pydantic import BaseModel, Field
 
 # Find the model relative to this file, not the terminal location.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-MODEL_PATH = PROJECT_ROOT / "model.joblib"
+ARTIFACTS = PROJECT_ROOT / "artifacts"
+CHAMPION_PATH = ARTIFACTS / "model.joblib"
+MODEL_PATH = CHAMPION_PATH if CHAMPION_PATH.is_file() else PROJECT_ROOT / "model.joblib"
+METADATA_PATH = ARTIFACTS / "metadata.json"
 
 FEATURES = [
     "tenure_months",
@@ -34,7 +39,10 @@ model = joblib.load(MODEL_PATH)
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    metadata = json.loads(METADATA_PATH.read_text()) if MODEL_PATH == CHAMPION_PATH else {}
+    if commit := os.getenv("GIT_SHA"):
+        metadata["model_version"] = commit[:7]
+    return {**metadata, "status": "ok"}
 
 
 @app.post("/predict")
