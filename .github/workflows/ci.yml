@@ -55,9 +55,9 @@ jobs:
           docker build --build-arg GIT_SHA="$GITHUB_SHA" -t "$IMAGE:$TAG" .
           docker run -d --name champion-api -p 127.0.0.1:8000:8000 "$IMAGE:$TAG"
           trap 'docker rm -f champion-api >/dev/null' EXIT
-          curl --retry 15 --retry-connrefused --retry-delay 2 -fsS http://localhost:8000/health > health.json
+          curl --retry 15 --retry-all-errors --retry-delay 2 --max-time 5 -fsS http://127.0.0.1:8000/health > health.json || { docker logs champion-api; exit 1; }
           jq -e --arg tag "$TAG" '.status == "ok" and .model_version == $tag and (.mlflow_run_id | length == 32)' health.json
-          curl -fsS http://localhost:8000/predict -H 'Content-Type: application/json' -d @sample_request.json
+          curl -fsS http://127.0.0.1:8000/predict -H 'Content-Type: application/json' -d @sample_request.json
 
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8
