@@ -53,3 +53,4 @@ def predict(customer: CustomerInput):
     probability = float(model.predict_proba(X)[0, 1])
 
     return {"churn_probability": round(probability, 3)}
+# Lab 5: verify automatic GitOps deployment
