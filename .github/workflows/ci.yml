@@ -1,9 +1,11 @@
-
 name: AI381 Churn API CI
 
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'deploy/**'
+      - 'monitoring/**'
   pull_request:
     branches: [main]
   workflow_dispatch:
