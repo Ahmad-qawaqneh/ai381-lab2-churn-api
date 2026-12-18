@@ -11,4 +11,4 @@ resources:
 images:
   - name: churn-api
     newName: ghcr.io/ahmad-qawaqneh/ai381-lab2-churn-api
-    newTag: 3099f10
+    newTag: bbdc026
