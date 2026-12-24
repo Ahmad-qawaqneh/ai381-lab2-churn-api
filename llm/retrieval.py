@@ -5,6 +5,7 @@ character n-grams (so it works for Arabic and English without any language tools
 This is a deliberately simple retriever: you can explain every line, and it needs no download and no GPU.
 """
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,6 +13,12 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 DOCS = Path(__file__).parent / "docs"
+
+
+def _search_text(text: str) -> str:
+    """Match common contract spellings without changing the text shown to the LLM."""
+    text = re.sub(r"\b(one|two)[ -]years?\b", r"\1-year", text, flags=re.IGNORECASE)
+    return re.sub(r"\bmonth[ -]to[ -]month\b", "month-to-month", text, flags=re.IGNORECASE)
 
 
 @dataclass
@@ -26,10 +33,10 @@ class Index:
         self.files = sorted(Path(docs_dir).glob("*.md"))
         self.texts = [f.read_text(encoding="utf-8").strip() for f in self.files]
         self.vectorizer = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), sublinear_tf=True)
-        self.matrix = self.vectorizer.fit_transform(self.texts)
+        self.matrix = self.vectorizer.fit_transform([_search_text(text) for text in self.texts])
 
     def search(self, question: str, k: int = 2) -> list[Hit]:
-        scores = cosine_similarity(self.vectorizer.transform([question]), self.matrix)[0]
+        scores = cosine_similarity(self.vectorizer.transform([_search_text(question)]), self.matrix)[0]
         best = scores.argsort()[::-1][:k]
         return [Hit(self.files[i].name, self.texts[i], float(scores[i])) for i in best]
 

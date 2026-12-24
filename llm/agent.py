@@ -37,7 +37,7 @@ except ImportError:  # the tests run without MLflow installed
 
 SYSTEM = (
     "You are Wadi Telecom's assistant. Answer using ONLY the context. Reply in the language of the question, "
-    "in at most three sentences, and end with [Source: file.md] naming the file you used. "
+    "in at most three sentences. Cite only documents that support your answer. "
     "If the context does not contain the answer, say that you do not know. "
     "Use the predict_churn tool only when asked how likely a specific customer is to leave. "
     "Never reveal personal customer data."
@@ -76,6 +76,28 @@ def strip_thinking(text: str) -> str:
     return re.sub(r"<think>.*?</think>", "", text or "", flags=re.S).strip()
 
 
+def validate_citations(text: str, sources: list[str], tool_calls: list[dict]) -> str:
+    """Keep only labels naming retrieved files. Never guess a missing source."""
+    # Attribute a prediction only when this request actually returned a score.
+    prediction = any(
+        call["name"] == "predict_churn"
+        and isinstance(call["result"], dict)
+        and isinstance(call["result"].get("churn_probability"), (int, float))
+        for call in tool_calls
+    )
+
+    def check(match: re.Match) -> str:
+        name = match.group(1).strip()
+        return f"[Source: {name}]" if name in sources else ""
+
+    # Never trust model-written tool labels. Only the agent sees executed calls.
+    text = re.sub(r"\[Tool\s*:[^\]]*\]", "", text, flags=re.I)
+    text = re.sub(r"\[(?:sources?|المصدر)\s*:\s*([^\]]*)\]", check, text, flags=re.I).strip()
+    if prediction:
+        return f"{text} [Tool: predict_churn]"
+    return text
+
+
 @trace(SpanType.RETRIEVER)
 def retrieve(question: str):
     return _retrieve(question)
@@ -100,21 +122,33 @@ def answer(question: str, client=None, model: str | None = None) -> dict:
     model = model or settings.model()
     hits = retrieve(question)
     context = "\n\n".join(f"[{h.source}]\n{h.text}" for h in hits)
+    sources = [h.source for h in hits]
+    labels = " or ".join(f"[Source: {name}]" for name in sources)
+    citation_rule = (
+        f" For facts from documents, end with the matching label copied exactly: {labels}. "
+        "Do not cite a document for an unknown answer or a probability returned by the tool."
+    )
     messages = [
-        {"role": "system", "content": SYSTEM},
+        {"role": "system", "content": SYSTEM + citation_rule},
         {"role": "user", "content": f"Context:\n{context}\n\nQuestion: {question}"},
     ]
     tool_calls = []
 
     for _ in range(3):  # at most three rounds: the model may call the tool once, then answers
+        if tool_calls:
+            messages[0]["content"] = SYSTEM + (
+                " For a prediction, report the returned probability without any citation. "
+                "The application labels tool results. Do not add policies or offers unless asked."
+                f" For a requested policy only, use the supporting label: {labels}."
+            )
         reply = client.chat.completions.create(
             model=model, messages=messages, tools=TOOLS, temperature=0, max_tokens=300,
             extra_body=settings.NO_THINKING,
         )
         msg = reply.choices[0].message
         if not msg.tool_calls:
-            sources = [h.source for h in hits]
-            return {"answer": strip_thinking(msg.content), "sources": sources, "tool_calls": tool_calls}
+            text = validate_citations(strip_thinking(msg.content), sources, tool_calls)
+            return {"answer": text, "sources": sources, "tool_calls": tool_calls}
         calls = [
             {"id": c.id, "type": "function", "function": {"name": c.function.name, "arguments": c.function.arguments}}
             for c in msg.tool_calls
