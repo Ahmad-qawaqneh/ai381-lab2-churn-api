@@ -18,3 +18,5 @@ mlruns/
 *.tfvars
 backend.hcl
 crash.log
+
+mlflow.db
