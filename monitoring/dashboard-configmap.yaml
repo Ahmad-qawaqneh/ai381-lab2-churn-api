@@ -281,7 +281,9 @@ data:
                   }
                 ]
               },
-              "unit": "percentunit"
+              "unit": "percentunit",
+              "min": 0,
+              "max": 1
             }
           },
           "gridPos": {
@@ -404,10 +406,10 @@ data:
           "type": "timeseries",
           "title": "LLM tokens per second (Lab 6)",
           "gridPos": {
-            "h": 8,
-            "w": 12,
-            "x": 0,
-            "y": 18
+            "h": 9,
+            "w": 8,
+            "x": 16,
+            "y": 9
           },
           "datasource": {
             "type": "prometheus",
@@ -432,10 +434,10 @@ data:
           "type": "timeseries",
           "title": "LLM p95 request latency (Lab 6)",
           "gridPos": {
-            "h": 8,
-            "w": 12,
-            "x": 12,
-            "y": 18
+            "h": 9,
+            "w": 8,
+            "x": 8,
+            "y": 9
           },
           "datasource": {
             "type": "prometheus",
@@ -479,6 +481,6 @@ data:
       },
       "timezone": "browser",
       "title": "Churn API Monitoring",
-      "version": 4,
+      "version": 5,
       "uid": "ad8vd7p"
     }

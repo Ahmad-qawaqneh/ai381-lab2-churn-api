@@ -36,6 +36,17 @@ Both tests ran locally. The [GitHub Actions build](https://github.com/Ahmad-qawa
 
 TTFT means time to first token. At four concurrent requests, the CPU served more tokens per second overall, cutting estimated cost per million by 47%. The median wait for the first token rose from 0.21 to 19.50 seconds. One request at a time gave better responsiveness for interactive use. Both the hardware and model changed between setups, so the difference cannot be attributed to hardware alone.
 
+## GPU repeat runs during monitoring
+
+The last three complete Part 7 runs used the same RTX 5070, model and gateway as Part 1. The table reports the average of the three throughput readings at each concurrency level.
+
+| Concurrent requests | Run 1 (tokens/s) | Run 2 (tokens/s) | Run 3 (tokens/s) | Mean (tokens/s) | Worst TTFT across these runs (s) |
+|---|---:|---:|---:|---:|---:|
+| 1 | 166.9 | 165.6 | 166.1 | 166.2 | 0.03 |
+| 4 | 513.2 | 529.1 | 558.4 | 533.6 | 0.06 |
+
+At concurrency 4, the initial 35.3 tokens/s and 17.36 s worst TTFT did not recur in these three runs. The cause remains unknown. The benchmark measures throughput during active requests, while Grafana averages the gateway counter over a minute, including pauses between runs.
+
 ## Cost assumptions and startup
 
 The lab's Azure Container Apps estimate is $0.216 per active hour. This simulation incurred no Azure charges. The benchmark computes `0.216 × 1,000,000 / (3600 × aggregate tokens per second)` using unrounded throughput. These estimates assume sustained load. No hourly price was assigned to the local GPU.
