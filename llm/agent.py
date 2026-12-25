@@ -43,6 +43,60 @@ SYSTEM = (
     "Never reveal personal customer data."
 )
 
+# Keep the predictor out of ordinary document questions. A supplied risk
+# score plus a request for a retention policy is not a prediction request.
+PREDICTION_INTENT = re.compile(
+    r"\bpredict_churn\b|\b(?:will|would|might|could|likely|chance|risk|predict|estimate|probability)\b"
+    r"[^?!]*?\b(?:leave|churn|cancel|switch providers)\b"
+    r"|\bchurn (?:risk|score|probability|prediction)\b"
+    r"|(?:هل|توقع|احسب|قدّر|ما احتمال|ما احتمالية|كم احتمال).{0,120}(?:يغادر|يترك|يلغي|مغادرة|انسحاب)",
+    re.I,
+)
+
+
+def wants_prediction(question: str) -> bool:
+    return bool(PREDICTION_INTENT.search(question))
+
+
+DOCUMENT_SYSTEM = (
+    "You answer telecom questions using the supplied excerpts. "
+    "First answer the question in a complete sentence in the user's language. "
+    "Include the relevant number and unit exactly as written. "
+    "If the information is missing, say you do not know. Never reveal personal customer data."
+)
+
+
+def focus_context(question: str, hits):
+    """Prefer evidence matching both the subject and the user's intent."""
+    def full_context():
+        return "\n\n".join(f"[{h.source}]\n{h.text}" for h in hits), [h.source for h in hits]
+
+    plans = re.findall(r"\bfiber\s+\d+\b|الألياف\s+\d+|\bdsl\b", question, re.I)
+    years = re.findall(r"\b(one|two)[ -]years?\b", question, re.I)
+    terms = []
+    if re.search(r"coverage|تغطية", question, re.I):
+        terms = [r"coverage|تغطية"]
+    elif re.search(r"discount|sav(?:e|ing)", question, re.I) and len(years) == 1 and not plans:
+        terms = [years[0] + r"-year", r"discount|sav(?:e|ing)"]
+    elif len(plans) == 1 and not years and re.search(
+        r"\b(price|costs?|charge|budget|fast|speed|pay)\b|كم|سعر|تكلف", question, re.I
+    ) and not re.search(r"cancel|outage|discount|إلغاء|خصم", question, re.I):
+        terms = [r"\b" + re.escape(plans[0]) + r"\b", r"cost|speed|تكلف|سعر|سرعة"]
+    elif re.search(r"model inputs?|personal data|privacy", question, re.I):
+        terms = [r"privacy|personal data"]
+        for hit in hits:
+            if re.search(terms[0], hit.text.splitlines()[0], re.I):
+                return f"[{hit.source}]\n{hit.text}", [hit.source]
+        return full_context()
+    if terms:
+        for hit in hits:
+            parts = re.split(r"(?<=\.)\s+|،\s+|\s+and (?=a (?:one|two)-year)", hit.text)
+            matches = [part for part in parts if all(re.search(t, part, re.I) for t in terms)]
+            if matches:
+                return f"[{hit.source}]\n" + " ".join(matches), [hit.source]
+    return full_context()
+
+
 TOOLS = [
     {
         "type": "function",
@@ -91,6 +145,7 @@ def validate_citations(text: str, sources: list[str], tool_calls: list[dict]) ->
         return f"[Source: {name}]" if name in sources else ""
 
     # Never trust model-written tool labels. Only the agent sees executed calls.
+    text = re.sub(r"(?:\[|\()([\w.-]+\.md)(?:\]|\))", check, text)
     text = re.sub(r"\[Tool\s*:[^\]]*\]", "", text, flags=re.I)
     text = re.sub(r"\[(?:sources?|المصدر)\s*:\s*([^\]]*)\]", check, text, flags=re.I).strip()
     if prediction:
@@ -121,15 +176,28 @@ def answer(question: str, client=None, model: str | None = None) -> dict:
     client = client or get_client()
     model = model or settings.model()
     hits = retrieve(question)
-    context = "\n\n".join(f"[{h.source}]\n{h.text}" for h in hits)
+    allow_tool = wants_prediction(question)
     sources = [h.source for h in hits]
     labels = " or ".join(f"[Source: {name}]" for name in sources)
-    citation_rule = (
-        f" For facts from documents, end with the matching label copied exactly: {labels}. "
-        "Do not cite a document for an unknown answer or a probability returned by the tool."
-    )
+    if allow_tool:
+        context = "\n\n".join(f"[{h.source}]\n{h.text}" for h in hits)
+        instructions = SYSTEM + (
+            f" For facts from documents, end with the matching label copied exactly: {labels}. "
+            "Do not cite a document for an unknown answer or a probability returned by the tool."
+        )
+    else:
+        context, sources = focus_context(question, hits)
+        if len(sources) == 1:
+            instructions = (
+                "Answer in the question's language. Quote the relevant sentence from the excerpt exactly. "
+                "Preserve prices and billing periods. Do not calculate, convert or infer missing facts. "
+                "If unsupported, say you do not know. Never reveal personal customer data. "
+                f"End with [Source: {sources[0]}]."
+            )
+        else:
+            instructions = DOCUMENT_SYSTEM + " End your answer with the supporting filename in brackets."
     messages = [
-        {"role": "system", "content": SYSTEM + citation_rule},
+        {"role": "system", "content": instructions},
         {"role": "user", "content": f"Context:\n{context}\n\nQuestion: {question}"},
     ]
     tool_calls = []
@@ -142,13 +210,15 @@ def answer(question: str, client=None, model: str | None = None) -> dict:
                 f" For a requested policy only, use the supporting label: {labels}."
             )
         reply = client.chat.completions.create(
-            model=model, messages=messages, tools=TOOLS, temperature=0, max_tokens=300,
+            model=model, messages=messages, tools=TOOLS if allow_tool else None, temperature=0, max_tokens=300,
             extra_body=settings.NO_THINKING,
         )
         msg = reply.choices[0].message
         if not msg.tool_calls:
             text = validate_citations(strip_thinking(msg.content), sources, tool_calls)
             return {"answer": text, "sources": sources, "tool_calls": tool_calls}
+        if not allow_tool or any(c.function.name != "predict_churn" for c in msg.tool_calls):
+            return {"answer": "I could not finish. Please try again.", "sources": sources, "tool_calls": tool_calls}
         calls = [
             {"id": c.id, "type": "function", "function": {"name": c.function.name, "arguments": c.function.arguments}}
             for c in msg.tool_calls
